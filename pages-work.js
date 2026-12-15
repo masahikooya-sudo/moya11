@@ -36,19 +36,36 @@ function compareComments(c) {
   return out;
 }
 
+const compareFilter = x => x.selected.length > 0 && (x.sentAt || x.quotes);
+// 依頼先ごとの回答状況（SUPの見積回答画面での提出状況）
+function responseTable(c) {
+  const resp = c.responses || {}, s = c.schedule;
+  return `<div class="table-wrap"><table class="table"><thead><tr><th>依頼先</th><th>回答状況</th><th>提出日</th><th>提示金額</th></tr></thead><tbody>
+    ${c.selected.map(id => { const r = resp[id] || { status: '未回答' }, done = r.status === '提出済';
+      return `<tr><td><b>${esc(supplier(id).name)}</b></td><td><span class="st ${done ? 'ok' : r.status === '回答中' ? 'na' : 'off'}">${esc(r.status)}</span>${!done && s && today() > s.answer ? ' <span class="st ng">期限超過</span>' : ''}</td>
+        <td>${esc(r.submittedAt || '—')}</td><td>${done ? `${r.priceType === '月額' ? '月額 ' : ''}${yen(respTotal(r))}` : '—'}</td></tr>`; }).join('')}
+  </tbody></table></div>`;
+}
+
 function renderCompare() {
-  const { cases, c } = pickCase(x => x.selected.length > 0);
-  if (!c) return emptyState('比較表生成', '見積を依頼する企業を選択した案件がありません。RFP作成で候補企業を選択してください。',
+  const { cases, c } = pickCase(compareFilter);
+  if (!c) return emptyState('比較表生成', 'RFPを送付した案件がありません。RFP作成で依頼先を選び、RFPと見積フォーマットを送付してください。',
     `<div class="actions center"><button class="btn primary" data-a="go" data-v="rfp">RFP作成へ</button>${sampleButton}</div>`);
-  const head = `<div class="page-head"><div><h1>比較表</h1><p class="muted">複数社の見積と条件を横並びで比較し、AIが違いと注意点を補足します。</p></div>${caseSelect(cases, c)}</div>`;
-  if (!c.quotes) return head + `<div class="card placeholder"><h2>見積がまだ取り込まれていません</h2>
-    <p class="muted">依頼先 ${c.selected.length}社（${c.selected.map(id => esc(supplier(id).name)).join('、')}）の見積を取り込み、比較表を作成します。<br>このプロトタイプでは見積回答をダミーで生成します。</p>
-    <button class="btn primary" data-a="gen">✦ 見積を取り込んで比較表を生成</button></div>`;
+  const head = `<div class="page-head"><div><h1>比較表</h1><p class="muted">依頼先の見積回答を取り込み、条件をそろえて横並びで比較します。AIが不備・違い・交渉ポイントを補足します。</p></div>${caseSelect(cases, c)}</div>`;
+  const resp = c.responses || {}, submitted = c.selected.filter(id => resp[id] && resp[id].status === '提出済').length;
+  if (!c.quotes) return head + `<div class="card"><h2>見積の回答状況（${submitted}／${c.selected.length}社 提出済）</h2>
+    ${responseTable(c)}
+    <p class="muted small-text">依頼先の回答は、上部の「SUP」に切り替えて「見積回答」画面から入力できます。${c.schedule ? `回答期限は ${esc(c.schedule.answer)} です。` : ''}</p>
+    <div class="actions"><span class="spacer"></span>
+      <button class="btn ghost" data-a="gen" data-v="fill">未回答はデモ回答で補って取り込む</button>
+      <button class="btn primary" data-a="gen" ${submitted ? '' : 'disabled'}>✦ 提出済の見積を取り込んで比較表を生成</button></div></div>`;
 
   const q = c.quotes, ids = Object.keys(q.items), adopt = q.adopt, aq = q.items[adopt];
   const saving = q.base - aq.amount, rec = recommend(c);
-  const tiles = `<div class="kpi-row">
-    <div class="card kpi"><span>基準金額</span>${ui.edit ? `<input type="number" step="10000" data-f="base" value="${q.base}" aria-label="基準金額">` : `<b>${yen(q.base)}</b>`}<small>予算・過去実績をもとに設定</small></div>
+  const newer = c.selected.filter(id => resp[id] && resp[id].status === '提出済' && (!q.items[id] || q.items[id].from === 'デモ補完')).length;
+  const tiles = `${newer ? `<div class="notice ok">比較表の作成後に${newer}社から新しい回答が届いています。<button class="btn small ghost" data-a="regen">取り込み直す</button></div>` : ''}
+  <div class="kpi-row">
+    <div class="card kpi"><span>基準金額（現行コスト）</span>${ui.edit ? `<input type="number" step="10000" data-f="base" value="${q.base}" aria-label="基準金額">` : `<b>${yen(q.base)}</b>`}<small>根拠：${esc(q.baseSrc || '予算')}</small></div>
     <div class="card kpi"><span>見積金額（採用予定）</span><b>${yen(aq.amount)}</b><small>${esc(supplier(adopt).name)}</small></div>
     <div class="card kpi"><span>削減見込額</span><b class="${saving < 0 ? 'neg' : ''}">${yen(saving)}</b><small>基準金額 − 見積金額</small></div>
     <div class="card kpi"><span>削減率</span><b class="${saving < 0 ? 'neg' : ''}">${(saving / q.base * 100).toFixed(1)}%</b><small>${saving < 0 ? '基準金額を超過' : '基準金額比'}</small></div>
@@ -59,13 +76,13 @@ function renderCompare() {
   const cell = (id, key, view) => ui.edit
     ? `<td><input ${key === 'amount' || key === 'lead' ? 'type="number"' : ''} data-f="q:${id}:${key}" value="${esc(q.items[id][key])}" aria-label="${esc(supplier(id).name)}"></td>`
     : `<td>${view(q.items[id])}</td>`;
-  const row = (label, key, view, comment) => `<tr><th scope="row">${label}</th>${ids.map(id => cell(id, key, view)).join('')}<td class="ai-note">${esc(comment)}</td></tr>`;
+  const cmpRow = (label, key, view, comment) => `<tr><th scope="row">${label}</th>${ids.map(id => cell(id, key, view)).join('')}<td class="ai-note">${esc(comment)}</td></tr>`;
   const min = Math.min(...ids.map(id => q.items[id].amount));
   const reqRows = c.matrix.map((r, n) => `<tr class="${ids.some(id => q.items[id].resp[n] !== '充足') ? 'flag' : ''}">
     <th scope="row">${esc(r.req)} <span class="chip ${r.level === '必須' ? 'must' : ''}">${r.level}</span><div class="muted small-text">${esc(r.cond)}</div></th>
     ${ids.map(id => `<td>${ui.edit
       ? `<select data-f="r:${id}:${n}" aria-label="${esc(supplier(id).name)}">${RESP.map(s => `<option${q.items[id].resp[n] === s ? ' selected' : ''}>${s}</option>`).join('')}</select>`
-      : respChip(q.items[id].resp[n])}</td>`).join('')}
+      : respChip(q.items[id].resp[n]) + (q.items[id].notes[n] ? `<div class="small-text muted">${esc(q.items[id].notes[n])}</div>` : '')}</td>`).join('')}
     <td class="ai-note">${esc(cm.rows[n])}</td></tr>`).join('');
 
   // AI要約と未充足リスク（FR-026）
@@ -83,18 +100,20 @@ function renderCompare() {
     ${risks.length ? `<div class="label">注意点</div><ul>${risks.join('')}</ul>` : '<p class="muted">未充足・要確認の項目はありません。</p>'}
   </div>`;
 
-  return head + workTabs('compare', c) + tiles + summary + `<div class="card">
+  return head + workTabs('compare', c) + tiles + summary + checkPanels(c, ids) + `<div class="card">
     <div class="card-head"><h2>見積比較表</h2><div class="chips">
       <span class="st ok">○ 充足</span><span class="st ng">× 不充足</span><span class="st na">？ 要確認</span></div></div>
     <div class="table-wrap"><table class="table cmp">
       <thead><tr><th>項目</th>${ids.map(id => `<th class="${id === adopt ? 'adopt' : ''}">${esc(supplier(id).name)}${id === rec ? ' <span class="chip ok">AI推奨</span>' : ''}
+        <div class="small-text muted">${esc(q.items[id].from)}</div>
         <label class="radio"><input type="radio" name="adopt" data-c="adopt" value="${id}" ${id === adopt ? 'checked' : ''}> 採用予定</label></th>`).join('')}<th><span class="ai">✦ AI</span>コメント</th></tr></thead>
       <tbody>
-        ${row('見積金額', 'amount', x => `<b>${yen(x.amount)}</b>${x.amount === min && ids.length > 1 ? ' <span class="chip ok">最安</span>' : ''}<div class="small-text ${x.amount > q.base ? 'neg' : 'muted'}">基準比 ${pct((x.amount - q.base) / q.base * 100)}</div>`, cm.amount)}
-        ${row('納期', 'lead', x => `${x.lead}日 ${left === null ? '' : x.lead <= left ? respChip('充足') : respChip('不充足')}`, cm.lead)}
-        ${row('サポート対応時間', 'support', x => esc(x.support), cm.support)}
-        ${row('保証', 'warranty', x => esc(x.warranty), cm.warranty)}
-        ${row('支払条件', 'pay', x => esc(x.pay), cm.pay)}
+        ${cmpRow('見積金額（比較用・総額）', 'amount', x => `<b>${yen(x.amount)}</b>${x.amount === min && ids.length > 1 ? ' <span class="chip ok">最安</span>' : ''}<div class="small-text ${x.amount > q.base ? 'neg' : 'muted'}">基準比 ${pct((x.amount - q.base) / q.base * 100)}</div>${x.priceType === '月額' ? `<div class="small-text muted">月額${yen(x.monthly)}×${x.months || 12}か月</div>` : ''}`, cm.amount)}
+        ${cmpRow('納期', 'lead', x => `${x.lead}日 ${left === null ? '' : x.lead <= left ? respChip('充足') : respChip('不充足')}`, cm.lead)}
+        ${cmpRow('サポート対応時間', 'support', x => esc(x.support), cm.support)}
+        ${cmpRow('保証', 'warranty', x => esc(x.warranty), cm.warranty)}
+        ${cmpRow('支払条件', 'pay', x => esc(x.pay), cm.pay)}
+        ${ids.some(id => q.items[id].alt) ? `<tr><th scope="row">代替提案</th>${ids.map(id => `<td class="small-text">${esc(q.items[id].alt || '—')}</td>`).join('')}<td class="ai-note">代替提案は要件を満たさない場合の案です。採用時は条件を確認してください。</td></tr>` : ''}
         <tr class="section"><td colspan="${ids.length + 2}">要件への回答</td></tr>
         ${reqRows}
       </tbody></table></div>
@@ -104,6 +123,33 @@ function renderCompare() {
       <span class="spacer"></span>
       <button class="btn primary" data-a="go" data-v="ringi:${c.id}">稟議・決裁へ進む</button>
     </div>
+  </div>`;
+}
+
+// ⑬不備チェック・⑮条件統一・⑳整合性チェック・㉓価格交渉ポイント
+function checkPanels(c, ids) {
+  const q = c.quotes, name = id => supplier(id).name;
+  const defects = ids.map(id => ({ id, list: quoteDefects(c, id) })).filter(x => x.list.length);
+  const unify = ids.filter(id => q.items[id].priceType === '月額');
+  const mismatch = ids.filter(id => q.items[id].amount !== q.items[id].orig);
+  const a = q.items[q.adopt], others = ids.filter(id => id !== q.adopt), low = [...ids].sort((x, y) => q.items[x].amount - q.items[y].amount)[0];
+  const points = [];
+  if (low !== q.adopt) points.push(`最安の${name(low)}との差は${yen(a.amount - q.items[low].amount)}です。他社水準を根拠に値下げを打診できます。`);
+  if (a.amount > q.base) points.push(`基準金額を${yen(a.amount - q.base)}上回っています。超過分の内訳（付帯作業・保守）の見直しを求めましょう。`);
+  const qty = parseFloat(toHalf(c.info.quantity || '').replace(/,/g, ''));
+  if (qty >= 50) points.push(`数量が${c.info.quantity}とまとまっているため、数量割引を求める余地があります。`);
+  if (a.priceType === '月額') points.push('複数年契約にした場合の月額割引を確認しましょう。');
+  if (a.pay && a.pay.includes('翌々月')) points.push('支払サイトが長いため、価格条件と合わせて支払条件の変更を交渉できます。');
+  if (!points.length) points.push('提示条件は基準金額・他社水準とも妥当です。付帯サービスの追加など、価格以外の条件で交渉できます。');
+  return `<div class="grid3">
+    <div class="card"><h2><span class="ai">✦ AI</span> 回答の不備チェック</h2>
+      ${defects.length ? defects.map(d => `<div class="label">${esc(name(d.id))}</div><ul class="tight">${d.list.map(x => `<li>${esc(x)}</li>`).join('')}</ul>`).join('') : '<p class="muted">未記入・不整合は見つかりませんでした。</p>'}</div>
+    <div class="card"><h2><span class="ai">✦ AI</span> 条件の統一・整合性</h2>
+      <ul class="tight">${unify.length ? unify.map(id => `<li>${esc(name(id))}：月額${yen(q.items[id].monthly)}を${q.items[id].months || 12}か月分の総額${yen(q.items[id].orig)}に換算</li>`).join('') : '<li>全社とも一括の金額で、換算は不要です。</li>'}
+        <li>金額は税抜にそろえています。</li>
+        ${mismatch.length ? mismatch.map(id => `<li class="neg">${esc(name(id))}：比較表の金額が見積回答の原本（${yen(q.items[id].orig)}）と一致しません。</li>`).join('') : '<li>比較表の金額は見積回答の原本と一致しています。</li>'}</ul></div>
+    <div class="card"><h2><span class="ai">✦ AI</span> 価格交渉ポイント（${esc(name(q.adopt))}）</h2>
+      <ul class="tight">${points.map(p => `<li>${esc(p)}</li>`).join('')}</ul>${others.length ? '' : '<p class="muted small-text">比較対象が1社のみです。</p>'}</div>
   </div>`;
 }
 
@@ -121,26 +167,31 @@ function renderEval(c, ids) {
 PAGES.compare = {
   render: renderCompare,
   click(a, v) {
-    const { c } = pickCase(x => x.selected.length > 0);
+    const { c } = pickCase(compareFilter);
     if (a === 'tab') { ui.tab = v; ui.edit = false; render(); }
     else if (a === 'edit') { ui.edit = !ui.edit; render(); }
     else if (a === 'gen' || a === 'regen') {
-      if (a === 'regen' && !confirm('比較表を作り直します。編集した内容は失われます。よろしいですか？')) return;
-      runBusy('比較表を生成しています', ['見積回答を取り込み', '金額・条件を横並びに整理', 'AIが差分と注意点を分析'], () => {
-        const base = c.quotes && c.quotes.base; c.quotes = base ? { base } : null;
-        genQuotes(c); ui.edit = false; touch(c); render();
+      if (a === 'regen' && !confirm('最新の見積回答から比較表を作り直します。比較表で編集した内容は失われます。よろしいですか？')) return;
+      const fill = v === 'fill' || (a === 'regen' && Object.values(c.quotes.items).some(x => x.from === 'デモ補完'));
+      runBusy('見積内容チェック・比較表作成エージェントが処理しています', ['⑫見積内容抽出エージェント：金額・単価・条件を抽出', '⑬見積回答不備チェックエージェント：未記入・不整合を確認',
+        '⑭要件適合性チェックエージェント：RFPの要件との適合を確認', '⑮見積条件統一エージェント：月額・総額をそろえる', '⑯⑰現行・将来コスト算出エージェント：基準金額と導入後費用を算出',
+        '⑲⑳比較表作成・整合性チェックエージェント：比較表を作成し原本と照合', '㉑㉒㉓結果評価アシストエージェント：推奨先と交渉ポイントを整理'], () => {
+        const keep = c.quotes && c.quotes.base ? { base: c.quotes.base, baseSrc: c.quotes.baseSrc } : null;
+        c.quotes = keep;
+        if (!genQuotes(c, fill)) { c.quotes = null; toast('提出済の見積がありません'); }
+        ui.edit = false; touch(c); render();
       });
     }
   },
   input(f, val) {
-    const { c } = pickCase(x => x.selected.length > 0), [kind, id, key] = f.split(':');
-    if (f === 'base') c.quotes.base = Math.max(1, +val || 0);
+    const { c } = pickCase(compareFilter), [kind, id, key] = f.split(':');
+    if (f === 'base') { c.quotes.base = Math.max(1, +val || 0); c.quotes.baseSrc = '手入力'; }
     else if (kind === 'q') c.quotes.items[id][key] = key === 'amount' || key === 'lead' ? +val || 0 : val;
     else if (kind === 'r') c.quotes.items[id].resp[+key] = val;
     touch(c);
   },
   change(k, val) {
-    const { c } = pickCase(x => x.selected.length > 0);
+    const { c } = pickCase(compareFilter);
     if (k === 'adopt') { c.quotes.adopt = val; touch(c); render(); }
   },
 };
@@ -176,6 +227,8 @@ function buildRingi(c) {
     return `  ${id === sid ? '◎' : '　'} ${supplier(id).name}　${yen(x.amount)}　納期${x.lead}日　未充足${t.ng}件／要確認${t.ask}件`;
   }).join('\n');
   const cautions = c.matrix.map((m, n) => aq.resp[n] !== '充足' ? `  ・[${m.level}] ${m.req}：${aq.resp[n]}` : null).filter(Boolean);
+  const risks = tradeRisks(c).map(x => `  ・${x.risk}\n    対策：${x.measure}`);
+  const qa = expectedQA(c).map((x, n) => `  Q${n + 1}. ${x.q}\n  A${n + 1}. ${x.a}`);
   return `稟議書
 
 起案日　：${today()}
@@ -200,15 +253,43 @@ function buildRingi(c) {
   基準金額：${yen(q.base)}
 ${table}
 
-5. 留意事項
+5. 留意事項（要件を満たさない・確認中の項目）
 ${cautions.length ? cautions.join('\n') : '  特になし'}
 
-6. 社内調整の結果
+6. 取引リスクと対策
+${risks.length ? risks.join('\n') : '  特になし'}
+
+7. 社内調整の結果
 ${(r.summary || buildStakeSummary(c)).split('\n').map(l => '  ' + l).join('\n')}
 
-7. 添付資料
+8. 想定質疑応答
+${qa.join('\n\n')}
+
+9. 添付資料
   ${Object.keys(r.attach).filter(k => r.attach[k]).join('、') || 'なし'}
 `;
+}
+
+// ㉗取引リスク整理
+function tradeRisks(c) {
+  const q = c.quotes, sid = q.adopt, s = supplier(sid), a = q.items[sid], st = quoteStats(c, sid), out = [];
+  if (s.deals <= 2) out.push({ risk: `${s.name}との取引実績が${s.deals}件と少ない`, measure: '与信・反社チェックを行い、初回は分納や検収条件で段階的に確認する' });
+  const left = daysLeft(c);
+  if (left !== null && a.lead > left - 14) out.push({ risk: `納期（${a.lead}日）に余裕がない`, measure: '発注後の進捗確認日を設け、遅延時の代替手段を合意しておく' });
+  if (st.mustNg) out.push({ risk: `必須要件の未充足が${st.mustNg}件ある`, measure: '代替提案の内容を確認し、契約書に対応内容を明記する' });
+  if (a.priceType === '月額') out.push({ risk: '月額契約のため、更新時に値上げされる可能性がある', measure: '契約期間中の価格固定と、更新時の価格改定条件を契約で定める' });
+  if (a.pay.includes('翌々月')) out.push({ risk: '支払期日が受領から60日を超える可能性がある', measure: '法令チェックで確認し、支払条件を見直す' });
+  return out;
+}
+// 想定質疑応答作成
+function expectedQA(c) {
+  const q = c.quotes, ids = Object.keys(q.items), sid = q.adopt, a = q.items[sid], name = supplier(sid).name;
+  const low = [...ids].sort((x, y) => q.items[x].amount - q.items[y].amount)[0], out = [];
+  out.push({ q: '何社から見積を取りましたか。', a: `${ids.length}社から取得しました。${ids.length < 3 ? '3社に満たない理由：候補のうち要件を満たす企業が限られたため。' : ''}` });
+  if (low !== sid) out.push({ q: '最安ではない企業を選ぶ理由は何ですか。', a: `最安の${supplier(low).name}は${quoteStats(c, low).ng}件の要件を満たしていません。${name}は要件の充足度が高く、総合的に優れるためです。` });
+  out.push({ q: '予算・現行費用と比べてどうですか。', a: `基準金額${yen(q.base)}に対し${yen(a.amount)}で、${a.amount <= q.base ? `${yen(q.base - a.amount)}の削減` : `${yen(a.amount - q.base)}の超過`}です。` });
+  out.push({ q: '納期に間に合いますか。', a: c.info.deadline ? `発注から${a.lead}日で納品の見込みで、希望納期（${c.info.deadline}）に${daysLeft(c) !== null && a.lead <= daysLeft(c) ? '間に合います' : '間に合わない可能性があり、分納を調整中です'}。` : `発注から${a.lead}日で納品の見込みです。` });
+  return out;
 }
 
 function renderRingi() {
@@ -225,6 +306,9 @@ function renderRingi() {
     <div>
       <div class="card">
         <h2>稟議情報</h2>
+        <div class="checklist-row">${[['件名', r.subject], ['起案部門', r.dept], ['起案者', r.author], ['選定理由', r.reason || 'AI'], ['添付資料', Object.values(r.attach).some(Boolean)], ['社内調整', r.stake.every(x => x.status !== '未回答')]]
+          .map(([k, v]) => `<span class="st ${v ? 'ok' : 'na'}">${v ? '✓' : '？'} ${k}</span>`).join('')}</div>
+        <p class="muted small-text">稟議の必要項目（社内規程・稟議書式をもとにした仮の項目）の記入状況です。</p>
         ${inp('subject', '件名')}
         <div class="grid2">${inp('dept', '起案部門')}${inp('author', '起案者')}
           <label>採用先<select data-c="adopt">${ids.map(id => `<option value="${id}"${id === q.adopt ? ' selected' : ''}>${esc(supplier(id).name)}（${yen(q.items[id].amount)}）</option>`).join('')}</select></label>
@@ -264,7 +348,8 @@ PAGES.ringi = {
     if (a === 'sum') { r.summary = buildStakeSummary(c); touch(c); render(); }
     else if (a === 'doc') {
       if (r.doc && !confirm('稟議書を作り直します。プレビューで編集した内容は失われます。よろしいですか？')) return;
-      runBusy('稟議書を作成しています', ['比較表・評価結果を集約', '社内調整の結果を反映', '稟議書を作成'], () => { r.doc = buildRingi(c); touch(c); render(); });
+      runBusy('稟議作成支援エージェントが稟議書を作成しています', ['稟議必要項目抽出エージェント：記載項目を確認', '取引先選定理由作成エージェント：選定理由をまとめる', 'コスト削減効果分析エージェント：削減額・削減率を整理',
+        '取引リスク整理エージェント：懸念と対策を整理', '稟議資料作成エージェント：稟議書式にまとめる', '想定質疑応答作成エージェント：質問と回答案を作成'], () => { r.doc = buildRingi(c); touch(c); render(); });
     }
     else if (a === 'save') download(`稟議書_${r.subject}.txt`, r.doc);
     else if (a === 'print') printDoc(r.doc);

@@ -11,7 +11,7 @@ function monthLabels() {
 function reportData() {
   const cases = state.cases, quoted = cases.filter(c => c.quotes);
   const sums = cases.map(c => checkSummary(c));
-  const savingOf = c => (c.quotes.base - c.quotes.items[c.quotes.adopt].amount) / c.quotes.base * 100;
+  const savingOf = c => (c.quotes.base - c.quotes.items[c.quotes.adopt].amount) / c.quotes.base * 100; // コスト削減実績分析（71）
   const avg = arr => arr.length ? arr.reduce((a, b) => a + b, 0) / arr.length : 0;
   const total = quoted.reduce((a, c) => a + c.quotes.items[c.quotes.adopt].amount, 0);
   const saving = avg(quoted.map(savingOf));
@@ -108,11 +108,27 @@ function renderReport() {
         <td class="right">${c.quotes ? yen(c.quotes.items[c.quotes.adopt].amount) : '<span class="muted">—</span>'}</td>
         <td class="right">${c.quotes ? d.savingOf(c).toFixed(1) + '%' : '<span class="muted">—</span>'}</td>
         <td><div class="rate"><div class="bar big"><i style="width:${d.sums[i].rate}%"></i></div><b>${d.sums[i].rate}%</b></div></td></tr>`).join('')}</tbody></table></div></div>
+    ${spendPanel()}
     <div class="card"><h2>業務・手順チェック一覧</h2>
       ${todo.length ? `<div class="table-wrap"><table class="table"><thead><tr><th>判定</th><th>案件</th><th>チェック項目</th><th>内容</th><th class="no-print"></th></tr></thead>
         <tbody>${todo.map(({ c, k }) => `<tr><td>${statusChip(k.status)}</td><td>${esc(c.title)}</td><td><b>${esc(k.label)}</b></td><td class="small-text">${esc(k.finding)}</td>
           <td class="right no-print"><button class="btn small ghost" data-a="go" data-v="${k.page}:${c.id}">対象へ</button></td></tr>`).join('')}</tbody></table></div>`
       : '<div class="empty">注意・確認が必要な業務はありません。</div>'}</div>`;
+}
+
+// ソーサブルスペンド分析（72）・購買改善余地抽出（73）・次期ソーシング計画提案（74）
+function spendPanel() {
+  const rows = SPEND.map(x => ({ ...x, sourceable: x.spend * (1 - x.bid), save: x.spend * (1 - x.bid) * x.rate })).sort((a, b) => b.save - a.save);
+  const max = Math.max(...rows.map(r => r.spend)), total = rows.reduce((a, r) => a + r.save, 0);
+  return `<div class="card"><div class="card-head"><h2><span class="ai">✦ AI</span> ソーサブルスペンドと改善余地</h2><span class="chip warn">購買実績はダミー</span></div>
+    <p class="muted">年間支出のうち、相見積を行っていない支出を「比較購買の対象となり得る支出」として抽出しました。改善余地の合計は約${yen(total)}です。</p>
+    <div class="table-wrap"><table class="table"><thead><tr><th>カテゴリ</th><th style="width:30%">年間支出（濃い部分が対象となり得る支出）</th><th class="right">対象となり得る支出</th><th class="right">改善余地（想定）</th><th>メモ</th></tr></thead>
+    <tbody>${rows.map(r => `<tr><td><b>${esc(r.cat)}</b></td>
+      <td><div class="spend-bar" title="年間支出 ${yen(r.spend)}"><i style="width:${r.spend / max * 100}%"><u style="width:${(1 - r.bid) * 100}%"></u></i></div><span class="small-text muted">${yen(r.spend)}・相見積 ${Math.round(r.bid * 100)}%</span></td>
+      <td class="right">${yen(r.sourceable)}</td><td class="right"><b>${yen(r.save)}</b></td><td class="small-text">${esc(r.note)}</td></tr>`).join('')}</tbody></table></div>
+    <div class="label">次期ソーシング計画の提案</div>
+    <ol class="tight">${rows.slice(0, 3).map(r => `<li><b>${esc(r.cat)}</b>：契約更新（${esc(r.renew)}）の3か月前までに相見積を実施し、約${yen(r.save)}の削減を目指す。</li>`).join('')}</ol>
+  </div>`;
 }
 
 PAGES.report = {

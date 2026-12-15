@@ -66,7 +66,10 @@ function renderLegal() {
   const cls = { 未確認: 'off', 問題なし: 'ok', 要対応: 'ng', 対象外: 'off' };
   const count = s => LEGAL_ITEMS.filter(i => val(i.id) === s).length;
   return `<div class="page-head"><div><h1>法令チェック</h1><p class="muted">発注前に確認する法令関連の項目を、案件ごとに点検します。</p></div>${caseSelect(cases, c)}</div>
-  <div class="notice">デモ動画ではメニュー名のみ確認できたため、対象法令と判定基準は未定です（未確認事項 Q-06）。ここでは担当者が記録する点検リストとして用意しています。項目は例示であり、法的な判断を示すものではありません。</div>
+  <div class="notice">対象法令と判定基準は未定です（未確認事項 Q-06）。法令名と確認項目は例示であり、法的な判断を示すものではありません。法務確認が必要な点は法務部門に相談してください。</div>
+  ${c.info ? `<div class="card ai-panel"><h2><span class="ai">✦ AI</span> この案件に関係しそうな法令</h2>
+    <p class="muted small-text">品目と取引条件から候補を挙げています（適用法令特定エージェント）。</p>
+    <ul class="laws">${LAW_RULES.filter(x => x.when(c)).map(x => `<li><b>${esc(x.law)}</b><span>${esc(x.why)}</span></li>`).join('')}</ul></div>` : ''}
   <div class="card">
     <div class="card-head"><h2>確認項目</h2><div class="chips"><span class="st ok">問題なし ${count('問題なし')}</span><span class="st ng">要対応 ${count('要対応')}</span><span class="st off">未確認 ${count('未確認')}</span></div></div>
     <div class="table-wrap"><table class="table"><thead><tr><th>項目</th><th style="width:130px">確認結果</th><th style="width:32%">備考</th></tr></thead>
@@ -132,23 +135,71 @@ function checkContract(text) {
   return { clauses, findings: findings.sort((a, b) => order[a.level] - order[b.level]) };
 }
 
+// ㉝契約条件抽出・㊳契約更新・解約条件分析
+function extractTerms(clauses) {
+  const find = re => { const cl = clauses.find(x => re.test(x.body)); return cl ? cl.body.replace(/^第.+?条[ 　]*（[^）]*）\s*/, '').split('。').find(x => re.test(x)) || '' : ''; };
+  const short = v => v ? v.trim().slice(0, 70) + (v.trim().length > 70 ? '…' : '') : '記載なし';
+  return [['料金・支払', short(find(/支払/))], ['契約期間', short(find(/有効期間|契約期間/))], ['更新', short(find(/更新/))],
+    ['解約・解除', short(find(/解除|解約/))], ['損害賠償', short(find(/賠償/))], ['再委託', short(find(/再委託/))], ['契約不適合', short(find(/契約不適合|瑕疵/))]];
+}
+// ㉞契約内容・見積条件整合性チェック
+function termGaps(c, terms) {
+  const a = c.quotes.items[c.quotes.adopt], t = Object.fromEntries(terms), out = [];
+  const payQ = a.pay || '—', payC = t['料金・支払'];
+  out.push({ item: '支払条件', quote: payQ, contract: payC, ok: !(/翌月末/.test(payQ) && /翌々月/.test(payC)) && !(/翌々月/.test(payQ) && /翌月末/.test(payC) && !/翌々月/.test(payC)) });
+  const months = a.priceType === '月額' ? (+a.months || 12) : null;
+  out.push({ item: '契約期間', quote: months ? `${months}か月` : '一括（期間なし）', contract: t['契約期間'], ok: !months || (months === 12 ? /1年|12か月/.test(t['契約期間']) : t['契約期間'].includes(String(months))) });
+  const w = a.warranty || '—', defect = t['契約不適合'];
+  const shortDefect = /(\d+)\s*(か月|ヶ月|カ月)以内/.test(defect) && +defect.match(/(\d+)\s*(か月|ヶ月|カ月)以内/)[1] < 12;
+  out.push({ item: '保証・契約不適合', quote: w, contract: defect, ok: !(/[2-9]年|1年/.test(w) && shortDefect) });
+  return out;
+}
+// ㊱契約書新旧比較
+function diffContracts(oldCl, newCl) {
+  const key = cl => (cl.head.match(/（([^）]*)）/) || [, cl.head])[1];
+  const norm = cl => cl.body.replace(/^第.+?条/, '').replace(/\s/g, '');
+  const out = [];
+  newCl.forEach(n => { const o = oldCl.find(x => key(x) === key(n)); if (!o) out.push({ type: '追加', head: n.head }); else if (norm(o) !== norm(n)) out.push({ type: '変更', head: n.head, note: `旧：${o.body.split('\n').slice(1).join('').slice(0, 60)}…` }); });
+  oldCl.forEach(o => { if (!newCl.some(n => key(n) === key(o))) out.push({ type: '削除', head: o.head }); });
+  return out.filter(d => d.head !== '前文');
+}
+
 function renderContract() {
   const k = ui.contract, res = k.findings;
   const lv = { 高: 'ng', 中: 'na', 低: 'off' };
   const head = `<div class="page-head"><div><h1>契約チェック</h1><p class="muted">契約書の条文を読み込み、発注者（甲）の立場でリスクと確認ポイントを抽出します。</p></div></div>`;
+  const quoted = state.cases.filter(x => x.quotes);
   if (!res) return head + `<div class="card">
     <h2>契約書の内容</h2>
-    <label class="block">契約書の本文を貼り付けてください<textarea id="contractText" class="doc" data-f="text" rows="18" placeholder="第1条（目的）…">${esc(k.text)}</textarea></label>
+    <label class="block">契約書（案）の本文を貼り付けてください<textarea id="contractText" class="doc" data-f="text" rows="14" placeholder="第1条（目的）…">${esc(k.text)}</textarea></label>
+    <div class="grid2">
+      <label>見積条件と照合する案件（任意）<select data-c="ccase"><option value="">照合しない</option>${quoted.map(x => `<option value="${x.id}"${k.caseId === x.id ? ' selected' : ''}>${esc(x.title)}</option>`).join('')}</select></label>
+      <div></div>
+    </div>
+    <label class="block">現行の契約書（任意・新旧比較に使います）<textarea class="doc" data-f="old" rows="5" placeholder="更新前の契約書がある場合に貼り付けてください">${esc(k.old)}</textarea></label>
     <div class="actions"><button class="btn ghost" data-a="sample">サンプル契約書を入れる</button><span class="spacer"></span>
       <button class="btn primary" data-a="check">✦ AIでチェックする</button></div>
   </div>`;
   const count = l => res.findings.filter(f => f.level === l).length;
+  const terms = extractTerms(res.clauses), c = state.cases.find(x => x.id === k.caseId && x.quotes);
+  const gaps = c ? termGaps(c, terms) : null, diff = k.old.trim() ? diffContracts(splitClauses(k.old), res.clauses) : null;
+  const extra = `<div class="grid3">
+    <div class="card"><h2><span class="ai">✦ AI</span> 主要な契約条件</h2>
+      <dl class="dl">${terms.map(([l, v]) => `<dt>${esc(l)}</dt><dd>${esc(v)}</dd>`).join('')}</dl></div>
+    <div class="card"><h2><span class="ai">✦ AI</span> 見積条件との整合</h2>
+      ${gaps ? `<p class="small-text muted">${esc(c.title)}／採用予定：${esc(supplier(c.quotes.adopt).name)}</p><ul class="issues">${gaps.map(g => `<li class="lv-${g.ok ? 'ok' : 'ng'}"><span class="st ${g.ok ? 'ok' : 'ng'}">${g.ok ? '✓' : '！'}</span><span><b>${esc(g.item)}</b>　見積：${esc(g.quote)}／契約：${esc(g.contract)}</span></li>`).join('')}</ul>`
+        : '<p class="muted">照合する案件を選ぶと、見積回答の条件（支払・期間・保証）と契約書の条件の違いを確認します。</p>'}</div>
+    <div class="card"><h2><span class="ai">✦ AI</span> 新旧比較</h2>
+      ${diff ? (diff.length ? `<ul class="issues">${diff.map(d => `<li class="lv-${d.type === '変更' ? 'na' : d.type === '削除' ? 'ng' : 'ok'}"><span class="st ${d.type === '変更' ? 'na' : d.type === '削除' ? 'ng' : 'ok'}">${d.type}</span><span><b>${esc(d.head)}</b>${d.note ? `<br><span class="small-text muted">${esc(d.note)}</span>` : ''}</span></li>`).join('')}</ul>` : '<p class="muted">現行契約との差はありません。</p>')
+        : '<p class="muted">現行の契約書を入力すると、変更された条項を示します。</p>'}</div>
+  </div>`;
   return head + `<div class="kpi-row">
       <div class="card kpi"><span>条項数</span><b>${res.clauses.length}</b><small>指摘 計${res.findings.length}件</small></div>
       <div class="card kpi tone-ng"><span>！ リスク高</span><b>${count('高')}件</b><small>修正を推奨</small></div>
       <div class="card kpi tone-na"><span>？ リスク中</span><b>${count('中')}件</b><small>内容の確認が必要</small></div>
       <div class="card kpi"><span>− リスク低</span><b>${count('低')}件</b><small>必要に応じて対応</small></div>
     </div>
+    ${extra}
     <div class="split even">
       <div class="card">
         <div class="card-head"><h2>契約条文</h2><button class="btn small ghost" data-a="back">✎ 本文を修正</button></div>
@@ -177,11 +228,12 @@ PAGES.contract = {
   render: renderContract,
   click(a, v) {
     const k = ui.contract;
-    if (a === 'sample') { k.text = SAMPLE_CONTRACT; render(); }
+    if (a === 'sample') { k.text = SAMPLE_CONTRACT; k.old = SAMPLE_CONTRACT_OLD; if (!k.caseId) { const q = state.cases.find(x => x.quotes); k.caseId = q ? q.id : ''; } render(); }
     else if (a === 'back') { k.findings = null; render(); }
     else if (a === 'check') {
       if (!k.text.trim()) { toast('契約書の本文を入力してください'); return; }
-      runBusy('契約書をチェックしています', ['条文を分割', 'リスクのある条項を抽出', '改善提案を作成'], () => { k.findings = checkContract(k.text); render(); });
+      runBusy('契約チェックエージェントが確認しています', ['㉝契約条件抽出エージェント：主要条件を抽出', '㉞整合性チェックエージェント：見積条件と照合', '㉟不利条項検知エージェント：不利な条項を抽出',
+        '㊱契約書新旧比較エージェント：変更箇所を比較', '㊲契約修正案作成エージェント：修正案を作成', '㊳契約更新・解約条件分析エージェント：更新・解約条件を整理'], () => { k.findings = checkContract(k.text); render(); });
     }
     else if (a === 'jump') {
       const el = $('#clause-' + v);
@@ -193,5 +245,6 @@ PAGES.contract = {
         `${i + 1}. [リスク${f.level}] ${f.title}\n   対象：${f.clause < 0 ? '該当条項なし' : r.clauses[f.clause].head}\n   理由：${f.reason}\n   改善提案：${f.suggest}`).join('\n\n') + '\n');
     }
   },
-  input(f, val) { ui.contract.text = val; },
+  input(f, val) { ui.contract[f] = val; },
+  change(k, val) { if (k === 'ccase') ui.contract.caseId = val; },
 };

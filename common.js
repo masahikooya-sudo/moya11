@@ -1,7 +1,7 @@
 // RFP作成以外の画面で共通に使う処理
 'use strict';
 
-const ui = { caseId: null, tab: 'compare', edit: false, thread: null, chatTab: 'ext', search: {}, srcOff: {}, contract: { text: '', findings: null } };
+const ui = { caseId: null, tab: 'compare', edit: false, thread: null, search: {}, srcOff: {}, contract: { text: '', old: '', findings: null }, rfxTab: 'rfp', agentsOpen: false, supId: null, supCase: null };
 
 const yen = n => '¥' + Math.round(n).toLocaleString('ja-JP');
 const pct = n => (n > 0 ? '+' : '') + n.toFixed(1) + '%';
@@ -29,6 +29,11 @@ function caseSelect(cases, c) {
   return `<label class="inline">案件<select data-c="case">${cases.map(x => `<option value="${x.id}"${x === c ? ' selected' : ''}>${esc(x.title)}</option>`).join('')}</select></label>`;
 }
 function go(page, caseId) {
+  // 別の役割のメニューにある画面なら、役割も切り替える
+  if (!findMenuItem(page)) {
+    const role = Object.keys(MENUS).find(r => findMenuItem(page, r));
+    if (role) { state.role = role; try { localStorage.setItem(ROLE_KEY, role); } catch (e) { /* 継続 */ } }
+  }
   state.page = page; state.caseId = null;
   if (caseId) { ui.caseId = caseId; if (page === 'rfp') state.caseId = caseId; }
   render();
@@ -55,30 +60,90 @@ function stageOf(c) {
   if (c.ringi && c.ringi.doc) return '稟議作成済';
   if (c.ringi) return '決裁準備中';
   if (c.quotes) return '見積比較中';
+  if (c.sentAt) return '見積回答待ち';
   if (c.rfp) return 'RFP作成済';
   return STEPS[c.step];
 }
 
-// ---------- 見積（ダミー生成）と比較 ----------
-function genQuotes(c) {
-  const base = (c.quotes && c.quotes.base) || parseBudget(c.info.budget) || 10000000;
+// ---------- 担当エージェントの表示 ----------
+function agentsOf(menu, role = state.role) { return AGENTS.filter(a => a[1] === role && a[2] === menu); }
+function agentPanel(menu, role = state.role) {
+  const list = agentsOf(menu, role);
+  if (!list.length) return '';
+  const parents = [...new Map(list.map(a => [a[3], a[4]])).entries()];
+  const impl = list.filter(a => IMPL.has(a[0])).length;
+  return `<details class="agents card" data-agents ${ui.agentsOpen ? 'open' : ''}>
+    <summary><span class="ai">✦ AI</span> この画面を担当するエージェント <span class="muted">${parents.map(p => esc(p[1])).join('／')}（子${list.length}体・うち${impl}体を擬似実装）</span></summary>
+    ${parents.map(([no, name]) => `<div class="ag-parent"><div class="ag-head"><span class="ag-no">親${no}</span><b>${esc(name)}</b></div>
+      <ul>${list.filter(a => a[3] === no).map(a => `<li><span class="ag-no">${a[0]}</span><span class="ag-name">${esc(a[5])}</span><span class="ag-role">${esc(a[6])}</span>
+        ${IMPL.has(a[0]) ? '<span class="st ok">擬似実装</span>' : '<span class="st off">未実装</span>'}</li>`).join('')}</ul></div>`).join('')}
+    <p class="muted small-text">「擬似実装」はこのプロトタイプでルールベースの簡易処理として動かしているもの、「未実装」は一覧に載せているだけのものです。</p>
+  </details>`;
+}
+document.addEventListener('toggle', e => { if (e.target.dataset && 'agents' in e.target.dataset) ui.agentsOpen = e.target.open; }, true);
+
+// ---------- 見積回答（SUPの回答）と比較 ----------
+// 基準金額（⑯現行コスト算出）: 現行契約の年間費用 → 予算 → 仮の値 の順に使う
+function baseOf(c) {
+  if (c.info.currentCost) return { base: c.info.currentCost, src: '現行契約の年間費用' };
+  const b = parseBudget(c.info.budget);
+  return b ? { base: b, src: '予算' } : { base: 10000000, src: '仮の値（予算・現行費用が未入力）' };
+}
+const isMonthly = c => c.info.category === 'ソフトウェア・SaaS';
+// ⑮見積条件統一: 月額は契約期間を掛けて総額にそろえる
+const respTotal = r => (r.lines || []).reduce((a, v) => a + (+v || 0), 0);
+const normalized = r => respTotal(r) * (r.priceType === '月額' ? (+r.months || 12) : 1);
+
+// デモ用の回答（取引先マスタの対応力から作る）
+function dummyResponse(c, sid) {
+  const s = supplier(sid), cand = c.candidates.find(x => x.id === sid) || { checks: [] };
+  const monthly = isMonthly(c), base = baseOf(c).base, f = 0.82 + hash(c.id + sid) * 0.22;
+  const total = Math.round(base * f / (monthly ? 12 : 1) / 1000) * 1000;
+  return {
+    status: '提出済', submittedAt: today(), demo: true,
+    priceType: monthly ? '月額' : '一括', months: monthly ? 12 : '',
+    lines: [Math.round(total * 0.86 / 1000) * 1000, Math.round(total * 0.09 / 1000) * 1000, 0].map((v, i, arr) => i === 2 ? total - arr[0] - arr[1] : v),
+    lead: s.lead + Math.round(hash(sid + 'lead') * 4),
+    support: s.caps.includes('support24') ? '24時間365日' : s.caps.includes('helpdesk') ? '平日9〜18時' : '平日10〜17時（メールのみ）',
+    warranty: s.caps.includes('warranty3') ? '3年' : '1年',
+    pay: ['月末締め翌月末払い', '月末締め翌々月末払い', '納品後30日以内'][Math.floor(hash(sid + 'pay') * 3)],
+    resp: c.matrix.map((r, n) => {
+      const k = cand.checks[n] || 'na', h = hash(c.id + sid + n);
+      return k === 'ok' ? '充足' : k === 'ng' ? (h < 0.6 ? '不充足' : '要確認') : (h < 0.7 ? '充足' : '要確認');
+    }),
+    notes: c.matrix.map(() => ''), alt: '',
+  };
+}
+
+// ⑫見積内容抽出: 提出済の回答（fill のときは未回答をデモ用回答で補う）から比較用データを作る
+function genQuotes(c, fill) {
+  const { base, src } = c.quotes && c.quotes.base ? { base: c.quotes.base, src: c.quotes.baseSrc } : baseOf(c);
   const items = {};
   for (const sid of c.selected) {
-    const s = supplier(sid), cand = c.candidates.find(x => x.id === sid) || { checks: [] };
+    let r = (c.responses || {})[sid], from = 'SUP回答';
+    if (!r || r.status !== '提出済') { if (!fill) continue; r = dummyResponse(c, sid); from = 'デモ補完'; }
+    else if (r.demo) from = 'SUP回答（デモ）';
     items[sid] = {
-      amount: Math.round(base * (0.82 + hash(c.id + sid) * 0.22) / 1000) * 1000,
-      lead: s.lead + Math.round(hash(sid + 'lead') * 4),
-      support: s.caps.includes('support24') ? '24時間365日' : s.caps.includes('helpdesk') ? '平日9〜18時' : '平日10〜17時（メールのみ）',
-      warranty: s.caps.includes('warranty3') ? '3年' : '1年',
-      pay: ['月末締め翌月末払い', '月末締め翌々月末払い', '納品後30日以内'][Math.floor(hash(sid + 'pay') * 3)],
-      resp: c.matrix.map((r, n) => {
-        const k = cand.checks[n] || 'na', h = hash(c.id + sid + n);
-        return k === 'ok' ? '充足' : k === 'ng' ? (h < 0.6 ? '不充足' : '要確認') : (h < 0.7 ? '充足' : '要確認');
-      }),
+      amount: normalized(r), orig: normalized(r), priceType: r.priceType, months: r.months, monthly: respTotal(r),
+      lead: +r.lead || 0, support: r.support || '', warranty: r.warranty || '', pay: r.pay || '',
+      resp: c.matrix.map((m, n) => (r.resp || [])[n] || '要確認'), notes: c.matrix.map((m, n) => (r.notes || [])[n] || ''), alt: r.alt || '', from,
     };
   }
-  c.quotes = { base, items, adopt: null };
+  if (!Object.keys(items).length) return false;
+  c.quotes = { base, baseSrc: src, items, adopt: null };
   c.quotes.adopt = recommend(c);
+  return true;
+}
+
+// ⑬見積回答不備チェック
+function quoteDefects(c, sid) {
+  const q = c.quotes.items[sid], out = [];
+  if (!q.amount) out.push('金額が未記入です');
+  if (!q.lead) out.push('納期が未記入です');
+  ['support', 'warranty', 'pay'].forEach(k => { if (!q[k]) out.push(`${{ support: 'サポート対応時間', warranty: '保証期間', pay: '支払条件' }[k]}が未記入です`); });
+  if (q.priceType === '月額' && !q.months) out.push('月額ですが契約期間が未記入のため、12か月として換算しました');
+  c.matrix.forEach((m, n) => { if (q.resp[n] === '要確認' && !q.notes[n]) out.push(`「${m.req}」が要確認で、補足がありません`); });
+  return out;
 }
 
 // 必須要件の未充足が少なく、金額と要件充足のバランスが良い取引先を推奨とする
@@ -111,13 +176,22 @@ function ensureRingi(c) {
 function processChecks(c) {
   const out = [];
   const add = (label, status, where, finding, action, page) => out.push({ label, status, where, finding, action, page });
+  const now = today(), s = c.schedule, resp = c.responses || {};
   add('依頼情報の整理', c.info ? '完了' : '未実施', '依頼内容', c.info ? '' : '依頼内容がまだ整理されていません。', '依頼内容を入力し、AIで整理する', 'rfp');
   if (!c.matrix.length) add('要件マトリクスの確定', '未実施', '要件マトリクス', '要件マトリクスが未作成です。', '要件マトリクスを作成して確定する', 'rfp');
   else add('要件マトリクスの確定', c.matrixFixed ? '完了' : '要確認', '要件マトリクス', c.matrixFixed ? '' : '要件が未確定のままです。確定前の要件で見積を依頼すると、比較条件がそろいません。', '内容を確認して確定する', 'rfp');
   const n = c.selected.length;
   add('相見積（3社以上）', n >= 3 ? '完了' : n > 0 ? '注意' : '未実施', '候補選定',
     n >= 3 ? '' : n > 0 ? `見積依頼先が${n}社です。価格の妥当性を示す根拠が弱くなります。` : '見積依頼先が選択されていません。', n > 0 ? '依頼先を追加するか、3社未満とする理由を稟議に記載する' : '候補企業を選択する', 'rfp');
-  add('RFPの作成', c.rfp ? '完了' : '未実施', 'RFP', c.rfp ? '' : 'RFPが未作成です。', 'RFPを作成する', 'rfp');
+  add('RFP・見積フォーマットの送付', c.sentAt ? '完了' : c.rfp ? '要確認' : '未実施', 'RFx作成', c.sentAt ? '' : c.rfp ? 'RFPは作成済みですが、まだ送付していません。' : 'RFPが未作成です。', c.rfp ? '内容を確認して送付する' : 'RFPを作成する', 'rfp');
+  // ㉗案件進捗・遅延検知
+  if (c.sentAt && s) {
+    const wait = c.selected.filter(id => !resp[id] || resp[id].status !== '提出済');
+    if (wait.length && now > s.answer) add('見積回答期限', '注意', '見積回答', `回答期限（${s.answer}）を過ぎて、${wait.map(id => supplier(id).name).join('、')}が未回答です。`, '依頼先に催促するか、回答済みの企業で比較を進める', 'chat-sup');
+    else if (wait.length) add('見積回答期限', '要確認', '見積回答', `${wait.length}社が未回答です（期限 ${s.answer}）。`, '期限までの回答を待つ', 'compare');
+    else add('見積回答期限', '完了', '見積回答', '', '', 'compare');
+    if (now > s.approve && !(c.ringi && c.ringi.doc)) add('決裁スケジュール', '注意', 'スケジュール', `稟議・決裁の予定日（${s.approve}）を過ぎていますが、稟議書が未作成です。`, 'スケジュールを見直すか、稟議書の作成を急ぐ', 'ringi');
+  }
   add('見積の回収・比較', c.quotes ? '完了' : '未実施', '比較表', c.quotes ? '' : '比較表が未作成です。', '見積を取り込み、比較表を作成する', 'compare');
   if (c.quotes) {
     const sid = c.quotes.adopt, st = quoteStats(c, sid), name = supplier(sid).name;
@@ -135,6 +209,12 @@ function processChecks(c) {
   } else if (c.quotes) {
     add('社内調整', '未実施', '稟議／社内調整', '関係者への確認が始まっていません。', '関係者の意見を入力する', 'ringi');
   }
+  // ㉖必要書類過不足チェック
+  if (c.ringi) {
+    const docs = [['RFP', !!c.rfp], ['全依頼先の見積書', c.selected.every(id => resp[id] && resp[id].status === '提出済')], ['比較表', !!c.quotes], ['稟議書', !!c.ringi.doc], ['契約書案', !!c.ringi.attach['契約書案']]];
+    const lack = docs.filter(d => !d[1]).map(d => d[0]);
+    add('必要書類', lack.length ? '要確認' : '完了', '稟議／添付資料', lack.length ? `不足している書類：${lack.join('、')}` : '', '不足書類をそろえる（見積未回答の場合は理由を記載する）', 'ringi');
+  }
   if (c.quotes) {
     const vals = LEGAL_ITEMS.map(i => (c.legal || {})[i.id] || '未確認');
     const todo = vals.filter(v => v === '要対応').length, un = vals.filter(v => v === '未確認').length;
@@ -151,16 +231,21 @@ const statusChip = s => `<span class="st ${{ 完了: 'ok', 注意: 'ng', 要確�
 
 // ---------- サンプル案件 ----------
 function makeSampleCase(def, n) {
-  const c = { id: 'c' + (Date.now() + n), title: def.title, category: def.category, dept: def.dept, owner: def.owner, requestText: def.text,
-    info: null, matrix: [], matrixFixed: false, candidates: [], selected: [], rfp: '', step: 0, maxStep: 0, done: false, updated: today() };
+  const c = newCase();
+  Object.assign(c, { id: 'c' + (Date.now() + n), title: def.title, category: def.category, dept: def.dept, owner: def.owner, requestText: def.text, currentText: def.current || '' });
   c.info = structureRequest(c);
+  const cur = parseCurrentTerms(c.currentText); c.info.currentCost = cur && cur.annual ? cur.annual : 0;
   c.matrix = buildMatrix(c); c.step = c.maxStep = 2;
   if (def.stage === 'matrix') return c;
   c.matrixFixed = true;
   c.candidates = evaluateSuppliers(c);
   c.selected = c.candidates.slice(0, def.pick).map(x => x.id);
-  c.rfp = buildRfp(c); c.step = c.maxStep = 4; c.done = true;
-  genQuotes(c);
+  c.sentAt = addDays(today(), -def.sentAgo);
+  c.schedule = proposeSchedule(c);
+  c.rfp = buildRfp(c); c.letter = buildLetter(c); c.step = c.maxStep = 5; c.done = true;
+  c.selected.forEach((sid, k) => { c.responses[sid] = k < def.answered ? Object.assign(dummyResponse(c, sid), { submittedAt: addDays(c.sentAt, 3 + k) }) : { status: '未回答' }; });
+  if (def.stage === 'sent') return c;
+  genQuotes(c, true);
   if (def.stage === 'ringi') {
     const r = ensureRingi(c);
     r.stake[0] = { name: '利用部門', status: '承諾', comment: '仕様・納期とも問題ありません。' };
@@ -176,6 +261,12 @@ function seedSamples(force) {
   state.cases.push(...SAMPLE_CASES.map(makeSampleCase));
   saveCases();
 }
+function resetDemo() {
+  if (!confirm('すべての案件とチャットを削除し、サンプル案件を作り直します。よろしいですか？')) return;
+  state.cases = []; state.caseId = null; ui.caseId = null; ui.thread = null; ui.supCase = null;
+  if (typeof resetChats === 'function') resetChats();
+  seedSamples(true); render(); toast('デモデータを初期化しました');
+}
 const sampleButton = '<button class="btn ghost" data-a="seed">サンプル案件を作成</button>';
 
 // ---------- イベント（各画面の click / input / change に振り分ける） ----------
@@ -185,6 +276,8 @@ document.addEventListener('click', e => {
   const a = t.dataset.a, v = t.dataset.v;
   if (a === 'go') { const [page, id] = v.split(':'); go(page, id); }
   else if (a === 'seed') { seedSamples(true); render(); toast('サンプル案件を作成しました'); }
+  else if (a === 'reset-demo') resetDemo();
+  else if (a === 'rfxtab') { ui.rfxTab = v; render(); }
   else if (PAGES[state.page] && PAGES[state.page].click) PAGES[state.page].click(a, v, t);
 });
 document.addEventListener('input', e => {
@@ -195,5 +288,6 @@ document.addEventListener('change', e => {
   const k = e.target.dataset.c, P = PAGES[state.page];
   if (!k) return;
   if (k === 'case') { ui.caseId = e.target.value; ui.edit = false; ui.thread = null; render(); }
+  else if (k === 'sup') { ui.supId = e.target.value; ui.supCase = null; ui.thread = null; render(); }
   else if (P && P.change) P.change(k, e.target.value, e.target);
 });

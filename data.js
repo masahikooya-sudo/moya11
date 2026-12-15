@@ -1,41 +1,106 @@
 // ダミーのマスタデータ。実在の企業・取引とは関係ありません。
 
-// サイドメニュー定義（FR-001〜004）
-const MENU = [
-  { group: 'WORK', sections: [
-    { label: '見積取得', items: [
-      { id: 'rfp', label: 'RFP作成', ready: true },
-      { id: 'compare', label: '比較表生成' },
+// 利用者の役割（「AIソーシング_要件と役割.xlsx」エージェント一覧シートのユーザー区分）
+const ROLES = {
+  BUY: { label: 'BUY', name: 'バイヤー（調達部門）' },
+  SUP: { label: 'SUP', name: 'サプライヤ（取引先）' },
+  ADMIN: { label: '管理', name: '管理者（P&D運営）' },
+};
+
+// 役割ごとのサイドメニュー。agent はエージェント一覧シートのメニュー名、jump はRFP作成の何番目の手順を開くか
+const MENUS = {
+  BUY: [
+    { group: 'WORK', sections: [
+      { label: '見積取得', items: [
+        { id: 'rfp', label: 'RFP作成', agent: 'RFP作成' },
+        { id: 'suppliers', label: '見積回答依頼先提案', agent: '見積回答依頼先提案', jump: 3 },
+        { id: 'schedule', label: 'スケジュール提案', agent: 'スケジュール提案', jump: 4 },
+        { id: 'compare', label: '比較表生成', agent: '比較表生成' },
+      ]},
+      { label: '決裁', items: [
+        { id: 'ringi', label: '稟議作成支援', agent: '稟議作成支援' },
+      ]},
     ]},
-    { label: '決裁', items: [
-      { id: 'ringi', label: '稟議作成支援', frs: 'FR-029〜036' },
+    { group: 'MANAGE', sections: [
+      { label: 'チェック', items: [
+        { id: 'process', label: 'プロセスチェック', agent: 'プロセスチェック' },
+        { id: 'legal', label: '法令チェック', agent: '法令チェック' },
+        { id: 'contract', label: '契約チェック', agent: '契約チェック' },
+      ]},
     ]},
-  ]},
-  { group: 'MANAGE', sections: [
-    { label: 'チェック', items: [
-      { id: 'process', label: 'プロセスチェック', frs: 'FR-037〜042' },
-      { id: 'legal', label: '法令チェック', frs: 'FR-043' },
-      { id: 'contract', label: '契約チェック', frs: 'FR-044〜047' },
+    { group: 'COMMUNICATION', sections: [
+      { label: null, items: [
+        { id: 'chat-sup', label: 'Chat for supplier', agent: 'Chat for supplier' },
+        { id: 'chat-in', label: 'Chat for inside', agent: 'Chat for inside' },
+      ]},
     ]},
-  ]},
-  { group: 'COMMUNICATION', sections: [
-    { label: null, items: [
-      { id: 'chat', label: 'チャット', frs: 'FR-048〜051' },
+    { group: 'SEARCH', sections: [
+      { label: null, items: [
+        { id: 'knowledge', label: 'Knowledge / How to', agent: 'Knowledge / How to' },
+        { id: 'past', label: 'Past event', agent: 'Past event' },
+        { id: 'trend', label: 'Trend / Market', agent: 'Trend / Market' },
+      ]},
     ]},
-  ]},
-  { group: 'SEARCH', sections: [
-    { label: null, items: [
-      { id: 'knowledge', label: 'Knowledge / How to', frs: 'FR-052〜054, 057, 058' },
-      { id: 'past', label: 'Past event', frs: 'FR-055' },
-      { id: 'trend', label: 'Trend / Market', frs: 'FR-056' },
+    { group: 'REPORT', sections: [
+      { label: null, items: [{ id: 'report', label: 'レポート出力', agent: 'レポート出力' }] },
     ]},
-  ]},
-  { group: 'REPORT', sections: [
-    { label: null, items: [
-      { id: 'report', label: 'レポート出力', frs: 'FR-059〜065' },
+  ],
+  SUP: [
+    { group: 'WORK', sections: [
+      { label: null, items: [
+        { id: 'sup-answer', label: '見積回答', agent: '見積回答' },
+        { id: 'sup-progress', label: '回答案件進捗', agent: '回答案件進捗' },
+      ]},
     ]},
-  ]},
-];
+    { group: 'COMMUNICATION', sections: [
+      { label: null, items: [{ id: 'sup-chat', label: 'チャット', agent: 'チャット' }] },
+    ]},
+    { group: 'SEARCH', sections: [
+      { label: null, items: [{ id: 'sup-past', label: 'Past event', agent: 'Past event' }] },
+    ]},
+    { group: 'REPORT', sections: [
+      { label: null, items: [{ id: 'sup-report', label: 'レポート出力', agent: 'レポート出力' }] },
+    ]},
+  ],
+  ADMIN: [
+    { group: 'MANAGE', sections: [
+      { label: null, items: [
+        { id: 'adm-todo', label: '要対応一覧', agent: '要対応一覧' },
+        { id: 'adm-cases', label: '案件管理', agent: '案件管理' },
+      ]},
+    ]},
+    { group: 'BILLING', sections: [
+      { label: null, items: [
+        { id: 'adm-billing', label: '課金・請求管理', agent: '課金・請求管理' },
+        { id: 'adm-sales', label: '売上計上・入金確認', agent: '売上計上・入金確認' },
+      ]},
+    ]},
+    { group: 'ACCOUNT', sections: [
+      { label: null, items: [{ id: 'adm-companies', label: '企業・ユーザー管理', agent: '企業・ユーザー管理' }] },
+    ]},
+    { group: 'SEARCH', sections: [
+      { label: null, items: [{ id: 'adm-past', label: 'Past event', agent: 'Past event' }] },
+    ]},
+  ],
+};
+// どの役割でも表示する共通メニュー
+const GUIDE_MENU = { group: 'GUIDE', sections: [{ label: null, items: [{ id: 'agents', label: 'エージェント一覧' }] }] };
+
+// プロトタイプで擬似的に動かしているエージェントの No（それ以外は一覧に表示するのみ）
+const IMPL = new Set([
+  1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,                 // RFP作成・依頼先提案・スケジュール提案
+  12, 13, 14, 15, 16, 17, 19, 20, 21, 22, 23,        // 比較表生成
+  24, 25, 26, 27, 28, 29,                            // 稟議作成支援
+  30, 32, 33, 34, 35, 36, 37, 38,                    // プロセス・法令チェック
+  39, 40, 41, 42, 43, 44,                            // 契約チェック
+  45, 46, 47, 49, 51, 52, 53,                        // Chat for supplier / inside
+  54, 58, 59, 64,                                    // 検索
+  70, 71, 72, 73, 74, 75,                            // レポート出力
+  76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86,        // SUP 見積回答・回答案件進捗
+  87, 88, 90, 91, 92, 93, 94, 95,                    // SUP チャット・Past event・レポート
+  97, 98, 99, 100, 101, 102, 103, 105,               // 管理 要対応一覧・案件管理
+  106, 107, 109, 110, 111, 112, 113, 114, 115,       // 管理 課金・売上・企業・Past event
+]);
 
 // 対応力の辞書。要件マトリクスの文言にこれらの語が含まれると、取引先の対応力と照合する。
 const CAPS = [
@@ -164,5 +229,27 @@ const SUPPLIERS = [
   { id: 's15', name: 'スピード印刷工房', cats: ['印刷・販促物'], sub: [], lead: 3, deals: 2, rating: 3.8, area: '関東',
     caps: ['express', 'volume'], note: '小ロット・短納期に特化' },
 ];
+
+// カテゴリ別の確認事項（④不足情報確認）と、1単位あたり価格の目安（⑤要件妥当性チェック。ダミーの目安）
+const CATEGORY_HINTS = {
+  'IT機器': { ask: ['OS・Officeなどソフトウェアの指定はありますか', '旧機器の台数と、データ消去・処分の方法はどうしますか', '資産管理ラベルの貼付は必要ですか'], unit: [60000, 400000], unitLabel: '1台' },
+  'ソフトウェア・SaaS': { ask: ['契約期間は年契約と月契約のどちらを想定していますか', '連携する既存システムの名称を教えてください', '現行データの移行は必要ですか'], unit: [3000, 60000], unitLabel: '1ユーザー・年' },
+  '業務委託・役務': { ask: ['業務の範囲と成果物を教えてください', '委託期間と稼働の想定（人月など）を教えてください', '個人情報を取り扱いますか'], unit: [300000, 2500000], unitLabel: '1人月' },
+  'オフィス什器・備品': { ask: ['設置場所の図面やサイズの制約はありますか', '搬入できる曜日・時間帯の制限はありますか', '色・素材の指定はありますか'], unit: [5000, 300000], unitLabel: '1点' },
+  '物流・配送': { ask: ['月あたりの配送件数と1件あたりの重量を教えてください', '配送先の拠点数を教えてください', '温度管理などの特殊条件はありますか'], unit: [300, 5000], unitLabel: '1件' },
+  '印刷・販促物': { ask: ['部数・サイズ・用紙の指定を教えてください', '入稿データはご用意済みですか', '校正は何回まで想定していますか'], unit: [10, 2000], unitLabel: '1部' },
+};
+
+// サプライヤのプロフィールシート用（ダミー）
+const SUPPLIER_PROFILE = {
+  s01: { hq: '東京都港区', size: '従業員 850名', since: 1988 }, s02: { hq: '神奈川県横浜市', size: '従業員 120名', since: 2004 },
+  s03: { hq: '東京都千代田区', size: '従業員 1,400名', since: 1979 }, s04: { hq: '大阪府大阪市', size: '従業員 45名', since: 2015 },
+  s05: { hq: '東京都渋谷区', size: '従業員 300名', since: 2010 }, s06: { hq: '福岡県福岡市', size: '従業員 210名', since: 2008 },
+  s07: { hq: '東京都中央区', size: '従業員 60名', since: 2017 }, s08: { hq: '東京都新宿区', size: '従業員 2,300名', since: 1972 },
+  s09: { hq: '埼玉県さいたま市', size: '従業員 25名', since: 2019 }, s10: { hq: '愛知県名古屋市', size: '従業員 380名', since: 1965 },
+  s11: { hq: '大阪府吹田市', size: '従業員 90名', since: 2001 }, s12: { hq: '東京都江東区', size: '従業員 5,200名', since: 1958 },
+  s13: { hq: '千葉県船橋市', size: '従業員 140名', since: 1996 }, s14: { hq: '京都府京都市', size: '従業員 160名', since: 1983 },
+  s15: { hq: '東京都豊島区', size: '従業員 30名', since: 2012 },
+};
 
 const SAMPLE_REQUEST = '来年4月入社の新入社員向けに、ノートPCを120台調達したい。CPUはCore i5相当以上、メモリ16GB、SSD 256GB以上。初期設定を済ませた状態で、3月20日までに本社と大阪支社へ納品してほしい。予算は1,800万円以内。故障時はオンサイトで対応してもらいたい。';

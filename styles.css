@@ -261,3 +261,78 @@ select.sel-ng { color: var(--ng); font-weight: 700; } select.sel-ok { color: var
   body.printing-doc .layout { display: none; }
   body.printing-doc .print-doc { display: block; white-space: pre-wrap; font-family: "Noto Sans Mono CJK JP", "MS Gothic", monospace; font-size: 12px; line-height: 1.7; margin: 0; }
 }
+
+/* ===== 役割（BUY / SUP / 管理）・エージェント ===== */
+.role-switch { display: flex; align-items: center; gap: 10px; flex: none; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: #f6f8fb; }
+.seg button { font: inherit; font-size: 13px; font-weight: 700; border: 0; background: none; color: var(--muted); padding: 5px 12px; cursor: pointer; }
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button.on { background: var(--navy); color: #fff; }
+.who { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+.who select { font: inherit; font-size: 13px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; max-width: 220px; }
+.side-role { margin: 10px 18px 0; font-size: 12px; color: #fff; background: #ffffff14; border-radius: 6px; padding: 5px 10px; }
+.st.off { color: #5b6678; background: #eef1f6; }
+
+.agents { padding: 0; }
+.agents summary { cursor: pointer; padding: 14px 18px; font-weight: 700; font-size: 14px; }
+.agents summary .muted { font-weight: 400; font-size: 13px; }
+.agents[open] summary { border-bottom: 1px solid var(--line); }
+.agents > .ag-parent, .agents > p { margin: 0 18px; }
+.ag-parent { padding: 12px 0; border-bottom: 1px dashed var(--line); }
+.ag-head { display: flex; gap: 8px; align-items: center; margin-bottom: 6px; }
+.ag-parent ul { list-style: none; margin: 0; padding: 0; }
+.ag-parent li { display: grid; grid-template-columns: 44px minmax(140px, 26%) 1fr auto; gap: 10px; align-items: baseline; padding: 5px 0; font-size: 13px; }
+.ag-no { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.ag-name { font-weight: 600; } .ag-role { color: #3b4658; }
+.agents > p { padding: 10px 0 14px; }
+.agents-table td { vertical-align: top; }
+
+.grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; margin: 0; font-size: 14px; }
+.dl dt { color: var(--muted); } .dl dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.issues { list-style: none; margin: 0; padding: 0; }
+.issues li { display: flex; gap: 10px; align-items: flex-start; padding: 8px 0; border-bottom: 1px solid #eef1f6; font-size: 14px; }
+.issues li:last-child { border-bottom: 0; }
+ul.tight { margin: 4px 0; padding-left: 20px; } ul.tight li { margin: 3px 0; }
+.opt { display: block; font-weight: 400; font-size: 12px; color: var(--muted); }
+label.miss input, label.miss textarea, label.miss select { border-color: var(--warn); background: var(--warn-bg); }
+label.miss::after { content: "未記入：依頼先が回答しにくい項目です"; display: block; color: var(--warn); font-size: 12px; font-weight: 400; }
+.notice.ok { background: var(--ok-bg); color: var(--ok); border-color: transparent; }
+.notice.ng { background: var(--ng-bg); color: var(--ng); border-color: transparent; }
+.timeline { position: relative; height: 58px; margin: 18px 14px 10px; border-top: 3px solid var(--accent-weak); }
+.tl-item { position: absolute; top: -8px; transform: translateX(-50%); text-align: center; font-size: 11px; color: #3b4658; white-space: nowrap; }
+.tl-item i { display: block; width: 13px; height: 13px; margin: 0 auto 4px; border-radius: 50%; background: var(--accent); border: 2px solid #fff; }
+.tl-item:nth-child(even) span { display: block; margin-top: 18px; }
+.profile { margin-top: 8px; font-size: 13px; }
+.profile summary { cursor: pointer; color: var(--accent); font-weight: 600; }
+.profile[open] summary { margin-bottom: 8px; }
+select.mini { width: auto; padding: 3px 6px; font-size: 13px; }
+td.blank { color: #a2acbb; background: repeating-linear-gradient(-45deg, #fafbfd, #fafbfd 6px, #f3f5f9 6px, #f3f5f9 12px); }
+.checklist-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 12px; }
+.laws { list-style: none; margin: 0; padding: 0; } .laws li { padding: 8px 0; border-bottom: 1px solid #eef1f6; font-size: 14px; }
+.laws li span { display: block; color: var(--muted); font-size: 13px; }
+.intent { display: inline-block; margin-left: 6px; font-size: 11px; background: var(--ai-bg); color: var(--ai); border-radius: 8px; padding: 0 8px; }
+.share-hint, .draft-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 6px; font-size: 12px; background: var(--ai-bg); border-radius: 8px; padding: 6px 10px; }
+.draft-bar { margin: 0 12px 8px; }
+.spend-bar { width: 100%; height: 10px; background: #eef1f6; border-radius: 5px; overflow: hidden; margin-bottom: 2px; }
+.spend-bar i { display: block; height: 100%; background: var(--series-1); position: relative; }
+.spend-bar u { position: absolute; right: 0; top: 0; bottom: 0; background: repeating-linear-gradient(-45deg, var(--warn), var(--warn) 3px, #f4b860 3px, #f4b860 6px); }
+.actions.no-margin { margin-top: 0; margin-bottom: 14px; align-items: center; flex-wrap: wrap; }
+.doc-pre { white-space: pre-wrap; font-size: 12px; background: #f8f9fb; border: 1px solid var(--line); border-radius: 8px; padding: 10px; max-height: 320px; overflow: auto; }
+.req-answer select, .req-answer input { width: 100%; min-width: 90px; }
+.trouble { margin-bottom: 12px; } .trouble-head { display: flex; justify-content: space-between; font-size: 14px; margin-bottom: 4px; }
+.trouble p { margin: 4px 0 0; }
+@media (max-width: 860px) {
+  .topbar { height: auto; min-height: 52px; flex-wrap: wrap; padding: 8px 14px; row-gap: 6px; }
+  .crumb { flex-basis: calc(100% - 60px); }
+  .role-switch { flex-wrap: wrap; }
+  .who select { max-width: 60vw; }
+  .grid3 { grid-template-columns: 1fr; }
+  .ag-parent li { grid-template-columns: 36px 1fr auto; } .ag-role { grid-column: 2 / -1; }
+  .tl-item span { font-size: 10px; }
+}
+@media (max-width: 860px) {
+  .role-switch { width: 100%; }
+  .who { flex: 1; min-width: 0; } .who select { flex: 1; min-width: 0; max-width: none; }
+  .table-wrap > .table { min-width: 600px; }
+}
